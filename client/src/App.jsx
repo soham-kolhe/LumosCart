@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import CartPage from './components/CartPage';
+import DashboardPage from './components/DashboardPage';
+import OrdersPage from './components/OrdersPage';
 import ProductForm from './components/ProductForm';
 import WishlistPage from './components/WishlistPage';
 import { apiRequest } from './services/api';
@@ -32,6 +34,14 @@ export default function App() {
   const [loadingWishlist, setLoadingWishlist] = useState(false);
   const [wishlistError, setWishlistError] = useState('');
   const [busyWishlistProductId, setBusyWishlistProductId] = useState('');
+
+  const [orders, setOrders] = useState([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
+
+  const [dashboardStats, setDashboardStats] = useState(null);
+  const [loadingDashboard, setLoadingDashboard] = useState(false);
+  const [dashboardError, setDashboardError] = useState('');
 
   const [filters, setFilters] = useState({
     search: '',
@@ -330,6 +340,56 @@ export default function App() {
     }
   };
 
+  const handleOpenOrders = async () => {
+    setActivePage('orders');
+    if (!token) return;
+    setLoadingOrders(true);
+    setOrdersError('');
+    try {
+      const data = await apiRequest('/orders', { token });
+      setOrders(data.orders || []);
+    } catch (err) {
+      setOrdersError(err.message);
+    } finally {
+      setLoadingOrders(false);
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId, orderStatus) => {
+    setOrdersError('');
+    try {
+      const data = await apiRequest(`/orders/${orderId}/status`, {
+        method: 'PATCH',
+        body: { orderStatus },
+        token,
+      });
+      setOrders((prev) => prev.map((o) => (o._id === orderId ? data.order : o)));
+    } catch (err) {
+      setOrdersError(err.message);
+    }
+  };
+
+  const handleOpenDashboard = async () => {
+    setActivePage('dashboard');
+    if (!token) return;
+    setLoadingDashboard(true);
+    setDashboardError('');
+    try {
+      const data = await apiRequest('/dashboard/stats', { token });
+      setDashboardStats(data.stats || null);
+    } catch (err) {
+      setDashboardError(err.message);
+    } finally {
+      setLoadingDashboard(false);
+    }
+  };
+
+  const handleRefreshCart = async () => {
+    if (!token) return;
+    const data = await apiRequest('/cart', { token });
+    setCart(data.cart || EMPTY_CART);
+  };
+
   const handleApplyFilters = (event) => {
     event.preventDefault();
     setPage(1);
@@ -387,6 +447,30 @@ export default function App() {
               >
                 Cart ({activeCart.totalItems})
               </button>
+              <button
+                type="button"
+                onClick={handleOpenOrders}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  activePage === 'orders'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                Orders
+              </button>
+              {activeUser?.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={handleOpenDashboard}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    activePage === 'dashboard'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  Dashboard
+                </button>
+              )}
             </nav>
           </div>
 
@@ -445,10 +529,14 @@ export default function App() {
             error={cartError}
             busyProductId={busyCartProductId}
             isAuthenticated={Boolean(activeUser)}
+            token={token}
+            user={activeUser}
             onUpdateQuantity={handleUpdateCartQuantity}
             onRemoveItem={handleRemoveCartItem}
             onClearCart={handleClearCart}
+            onRefreshCart={handleRefreshCart}
             onBrowseProducts={() => setActivePage('products')}
+            onViewOrders={handleOpenOrders}
           />
         ) : activePage === 'wishlist' ? (
           <WishlistPage
@@ -460,6 +548,21 @@ export default function App() {
             onAddToCart={handleAddToCart}
             onRemoveFromWishlist={handleRemoveFromWishlist}
             onBrowseProducts={() => setActivePage('products')}
+          />
+        ) : activePage === 'orders' ? (
+          <OrdersPage
+            orders={orders}
+            loading={loadingOrders}
+            error={ordersError}
+            user={activeUser}
+            onUpdateStatus={handleUpdateOrderStatus}
+            onBrowseProducts={() => setActivePage('products')}
+          />
+        ) : activePage === 'dashboard' && activeUser?.role === 'admin' ? (
+          <DashboardPage
+            stats={dashboardStats}
+            loading={loadingDashboard}
+            error={dashboardError}
           />
         ) : (
           <>
@@ -579,7 +682,7 @@ export default function App() {
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="font-semibold text-white">{product.name}</h3>
                           <span className="text-sm font-bold text-indigo-300">
-                            ${Number(product.price).toFixed(2)}
+                            &#8377;{Number(product.price).toFixed(2)}
                           </span>
                         </div>
                         <p className="text-xs text-slate-400">
