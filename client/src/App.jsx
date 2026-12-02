@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import CartPage from './components/CartPage';
 import DashboardPage from './components/DashboardPage';
+import Footer from './components/Footer';
+import Header from './components/Header';
+import { AlertIcon, HeartIcon, PlusIcon } from './components/Icons';
 import OrdersPage from './components/OrdersPage';
 import ProductForm from './components/ProductForm';
+import ProductSkeleton from './components/ProductSkeleton';
 import WishlistPage from './components/WishlistPage';
 import { apiRequest } from './services/api';
 
 const TOKEN_STORAGE_KEY = 'lumoscart_token';
 const EMPTY_CART = { items: [], totalItems: 0, subtotal: 0 };
+const VALID_PAGES = ['products', 'cart', 'wishlist', 'orders', 'dashboard'];
+
+const getPageFromHash = () => {
+  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  return VALID_PAGES.includes(hash) ? hash : 'products';
+};
 
 export default function App() {
-  const [activePage, setActivePage] = useState('products'); // 'products' | 'cart' | 'wishlist'
+  const [activePage, setActivePage] = useState(getPageFromHash);
 
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || '');
   const [user, setUser] = useState(null);
@@ -50,6 +60,8 @@ export default function App() {
     maxPrice: '',
   });
   const [appliedFilters, setAppliedFilters] = useState(filters);
+  const [sortBy, setSortBy] = useState('newest');
+  const [onlyMyProducts, setOnlyMyProducts] = useState(false);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -62,15 +74,32 @@ export default function App() {
 
   const wishlistIdSet = new Set(activeWishlist.map((item) => item._id));
 
-  const canModifyProduct = (product) => {
-    if (!activeUser) return false;
-    if (activeUser.role === 'admin') return true;
-    if (activeUser.role === 'sales') {
-      const sellerId = typeof product.seller === 'object' ? product.seller?._id : product.seller;
-      return sellerId === activeUser.id;
-    }
-    return false;
-  };
+  const canModifyProduct = useCallback(
+    (product) => {
+      if (!activeUser) return false;
+      if (activeUser.role === 'admin') return true;
+      if (activeUser.role === 'sales') {
+        const sellerId = typeof product.seller === 'object' ? product.seller?._id : product.seller;
+        return sellerId === activeUser.id;
+      }
+      return false;
+    },
+    [activeUser],
+  );
+
+  const navigateTo = useCallback((nextPage) => {
+    const target = VALID_PAGES.includes(nextPage) ? nextPage : 'products';
+    setActivePage(target);
+    window.location.hash = target;
+  }, []);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setActivePage(getPageFromHash());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -149,6 +178,60 @@ export default function App() {
     };
   }, [loadProducts]);
 
+  // Fetch orders or dashboard stats if user refreshes directly on #orders or #dashboard
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+
+    if (activePage === 'orders') {
+      apiRequest('/orders', { token })
+        .then((data) => {
+          if (!cancelled) {
+            setOrders(data.orders || []);
+            setOrdersError('');
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) setOrdersError(err.message);
+        });
+    } else if (activePage === 'dashboard' && activeUser?.role === 'admin') {
+      apiRequest('/dashboard/stats', { token })
+        .then((data) => {
+          if (!cancelled) {
+            setDashboardStats(data.stats || null);
+            setDashboardError('');
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) setDashboardError(err.message);
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage, token, activeUser?.role]);
+
+  const displayedProducts = useMemo(() => {
+    const base =
+      onlyMyProducts && activeUser?.role === 'sales'
+        ? products.filter((p) => {
+            const sellerId = typeof p.seller === 'object' ? p.seller?._id : p.seller;
+            return sellerId === activeUser.id;
+          })
+        : products;
+
+    const sorted = [...base];
+    if (sortBy === 'price-asc') {
+      sorted.sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (sortBy === 'price-desc') {
+      sorted.sort((a, b) => Number(b.price) - Number(a.price));
+    } else if (sortBy === 'name-asc') {
+      sorted.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    }
+    return sorted;
+  }, [products, sortBy, onlyMyProducts, activeUser]);
+
   const handleLogin = async (event) => {
     event.preventDefault();
     setAuthError('');
@@ -162,8 +245,10 @@ export default function App() {
       setToken(data.token);
       setUser(data.user);
       setAuthPassword('');
+      return true;
     } catch (err) {
       setAuthError(err.message);
+      return false;
     } finally {
       setAuthLoading(false);
     }
@@ -175,8 +260,12 @@ export default function App() {
     setUser(null);
     setCart(EMPTY_CART);
     setWishlist([]);
+    setOrders([]);
+    setDashboardStats(null);
+    setOnlyMyProducts(false);
     setShowAddForm(false);
     setEditingProduct(null);
+    navigateTo('products');
   };
 
   const handleCreateProduct = async (payload) => {
@@ -208,7 +297,7 @@ export default function App() {
 
   const handleAddToCart = async (productId) => {
     if (!token) {
-      setProductError('Please sign in to add items to your cart.');
+      setProductError('Please sign in from the account menu to add items to your cart.');
       return;
     }
     setProductError('');
@@ -277,7 +366,7 @@ export default function App() {
 
   const handleToggleWishlist = async (productId) => {
     if (!token) {
-      setProductError('Please sign in to save items to your wishlist.');
+      setProductError('Please sign in from the account menu to save items to your wishlist.');
       return;
     }
     setProductError('');
@@ -310,48 +399,54 @@ export default function App() {
     }
   };
 
-  const handleOpenCart = async () => {
-    setActivePage('cart');
+  const handleNavigate = async (targetPage) => {
+    navigateTo(targetPage);
     if (!token) return;
-    setLoadingCart(true);
-    setCartError('');
-    try {
-      const data = await apiRequest('/cart', { token });
-      setCart(data.cart || EMPTY_CART);
-    } catch (err) {
-      setCartError(err.message);
-    } finally {
-      setLoadingCart(false);
-    }
-  };
 
-  const handleOpenWishlist = async () => {
-    setActivePage('wishlist');
-    if (!token) return;
-    setLoadingWishlist(true);
-    setWishlistError('');
-    try {
-      const data = await apiRequest('/wishlist', { token });
-      setWishlist(data.products || []);
-    } catch (err) {
-      setWishlistError(err.message);
-    } finally {
-      setLoadingWishlist(false);
-    }
-  };
-
-  const handleOpenOrders = async () => {
-    setActivePage('orders');
-    if (!token) return;
-    setLoadingOrders(true);
-    setOrdersError('');
-    try {
-      const data = await apiRequest('/orders', { token });
-      setOrders(data.orders || []);
-    } catch (err) {
-      setOrdersError(err.message);
-    } finally {
-      setLoadingOrders(false);
+    if (targetPage === 'cart') {
+      setLoadingCart(true);
+      setCartError('');
+      try {
+        const data = await apiRequest('/cart', { token });
+        setCart(data.cart || EMPTY_CART);
+      } catch (err) {
+        setCartError(err.message);
+      } finally {
+        setLoadingCart(false);
+      }
+    } else if (targetPage === 'wishlist') {
+      setLoadingWishlist(true);
+      setWishlistError('');
+      try {
+        const data = await apiRequest('/wishlist', { token });
+        setWishlist(data.products || []);
+      } catch (err) {
+        setWishlistError(err.message);
+      } finally {
+        setLoadingWishlist(false);
+      }
+    } else if (targetPage === 'orders') {
+      setLoadingOrders(true);
+      setOrdersError('');
+      try {
+        const data = await apiRequest('/orders', { token });
+        setOrders(data.orders || []);
+      } catch (err) {
+        setOrdersError(err.message);
+      } finally {
+        setLoadingOrders(false);
+      }
+    } else if (targetPage === 'dashboard' && activeUser?.role === 'admin') {
+      setLoadingDashboard(true);
+      setDashboardError('');
+      try {
+        const data = await apiRequest('/dashboard/stats', { token });
+        setDashboardStats(data.stats || null);
+      } catch (err) {
+        setDashboardError(err.message);
+      } finally {
+        setLoadingDashboard(false);
+      }
     }
   };
 
@@ -369,21 +464,6 @@ export default function App() {
     }
   };
 
-  const handleOpenDashboard = async () => {
-    setActivePage('dashboard');
-    if (!token) return;
-    setLoadingDashboard(true);
-    setDashboardError('');
-    try {
-      const data = await apiRequest('/dashboard/stats', { token });
-      setDashboardStats(data.stats || null);
-    } catch (err) {
-      setDashboardError(err.message);
-    } finally {
-      setLoadingDashboard(false);
-    }
-  };
-
   const handleRefreshCart = async () => {
     if (!token) return;
     const data = await apiRequest('/cart', { token });
@@ -396,132 +476,44 @@ export default function App() {
     setAppliedFilters({ ...filters });
   };
 
+  const handleHeaderSearchSubmit = (event) => {
+    event.preventDefault();
+    navigateTo('products');
+    setPage(1);
+    setAppliedFilters({ ...filters });
+  };
+
   const handleResetFilters = () => {
     const empty = { search: '', category: '', minPrice: '', maxPrice: '' };
     setFilters(empty);
     setAppliedFilters(empty);
+    setSortBy('newest');
+    setOnlyMyProducts(false);
     setPage(1);
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/70">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex items-center gap-6">
-            <div>
-              <h1 className="text-xl font-bold text-white">LumosCart</h1>
-              <p className="text-xs text-slate-400">E-Commerce Storefront</p>
-            </div>
+    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-stone-900">
+      <Header
+        activePage={activePage}
+        user={activeUser}
+        cartCount={activeCart.totalItems}
+        wishlistCount={activeWishlist.length}
+        headerSearch={filters.search}
+        onHeaderSearchChange={(val) => setFilters((f) => ({ ...f, search: val }))}
+        onHeaderSearchSubmit={handleHeaderSearchSubmit}
+        onNavigate={handleNavigate}
+        authEmail={authEmail}
+        authPassword={authPassword}
+        authError={authError}
+        authLoading={authLoading}
+        onAuthEmailChange={setAuthEmail}
+        onAuthPasswordChange={setAuthPassword}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
+      />
 
-            <nav className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActivePage('products')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  activePage === 'products'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                Products
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenWishlist}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  activePage === 'wishlist'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                Wishlist ({activeWishlist.length})
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenCart}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  activePage === 'cart'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                Cart ({activeCart.totalItems})
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenOrders}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  activePage === 'orders'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                Orders
-              </button>
-              {activeUser?.role === 'admin' && (
-                <button
-                  type="button"
-                  onClick={handleOpenDashboard}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    activePage === 'dashboard'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  Dashboard
-                </button>
-              )}
-            </nav>
-          </div>
-
-          {activeUser ? (
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-slate-300">
-                {activeUser.name}{' '}
-                <span className="ml-1 rounded-full bg-indigo-500/20 px-2 py-0.5 text-xs font-medium text-indigo-300">
-                  {activeUser.role}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-              >
-                Logout
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleLogin} className="flex flex-wrap items-center gap-2">
-              <input
-                type="email"
-                required
-                placeholder="Email"
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
-              />
-              <input
-                type="password"
-                required
-                placeholder="Password"
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {authLoading ? 'Signing in...' : 'Sign In'}
-              </button>
-              {authError && <span className="text-xs text-red-400">{authError}</span>}
-            </form>
-          )}
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-8 sm:px-6">
         {activePage === 'cart' ? (
           <CartPage
             cart={activeCart}
@@ -535,8 +527,8 @@ export default function App() {
             onRemoveItem={handleRemoveCartItem}
             onClearCart={handleClearCart}
             onRefreshCart={handleRefreshCart}
-            onBrowseProducts={() => setActivePage('products')}
-            onViewOrders={handleOpenOrders}
+            onBrowseProducts={() => handleNavigate('products')}
+            onViewOrders={() => handleNavigate('orders')}
           />
         ) : activePage === 'wishlist' ? (
           <WishlistPage
@@ -547,7 +539,7 @@ export default function App() {
             isAuthenticated={Boolean(activeUser)}
             onAddToCart={handleAddToCart}
             onRemoveFromWishlist={handleRemoveFromWishlist}
-            onBrowseProducts={() => setActivePage('products')}
+            onBrowseProducts={() => handleNavigate('products')}
           />
         ) : activePage === 'orders' ? (
           <OrdersPage
@@ -556,7 +548,7 @@ export default function App() {
             error={ordersError}
             user={activeUser}
             onUpdateStatus={handleUpdateOrderStatus}
-            onBrowseProducts={() => setActivePage('products')}
+            onBrowseProducts={() => handleNavigate('products')}
           />
         ) : activePage === 'dashboard' && activeUser?.role === 'admin' ? (
           <DashboardPage
@@ -566,75 +558,48 @@ export default function App() {
           />
         ) : (
           <>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <form onSubmit={handleApplyFilters} className="flex flex-wrap items-end gap-3">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Search</label>
-                  <input
-                    type="text"
-                    placeholder="Keyword..."
-                    value={filters.search}
-                    onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                  />
+            <section className="rounded-3xl border border-stone-200 bg-white p-6 sm:p-8 shadow-2xs">
+              <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+                <div className="max-w-xl space-y-2">
+                  <span className="inline-block rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                    Curated Essentials &middot; INR Storefront
+                  </span>
+                  <h1 className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+                    Thoughtful products, verified checkout.
+                  </h1>
+                  <p className="text-sm text-stone-600">
+                    Browse the catalog, save favorites to your wishlist, and check out securely with
+                    server-verified Razorpay Test Mode payments.
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Category</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Electronics"
-                    value={filters.category}
-                    onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Min Price</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={filters.minPrice}
-                    onChange={(e) => setFilters((f) => ({ ...f, minPrice: e.target.value }))}
-                    className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Max Price</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={filters.maxPrice}
-                    onChange={(e) => setFilters((f) => ({ ...f, maxPrice: e.target.value }))}
-                    className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-sm text-white hover:bg-slate-700"
-                >
-                  Filter
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800"
-                >
-                  Reset
-                </button>
-              </form>
 
-              {canManageProducts && !showAddForm && !editingProduct && (
-                <button
-                  type="button"
-                  onClick={() => setShowAddForm(true)}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-                >
-                  + Add Product
-                </button>
-              )}
-            </div>
+                {canManageProducts && !showAddForm && !editingProduct && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {activeUser?.role === 'sales' && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyMyProducts((prev) => !prev)}
+                        className={`rounded-xl border px-4 py-2.5 text-sm font-medium transition ${
+                          onlyMyProducts
+                            ? 'border-emerald-700 bg-emerald-50 text-emerald-800'
+                            : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        {onlyMyProducts ? 'Showing My Products' : 'My Products'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowAddForm(true)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    >
+                      <PlusIcon className="h-4 w-4" />
+                      Add Product
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
 
             {showAddForm && canManageProducts && (
               <ProductForm
@@ -653,97 +618,235 @@ export default function App() {
               />
             )}
 
+            <section
+              aria-label="Filter and sort products"
+              className="rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs"
+            >
+              <form
+                onSubmit={handleApplyFilters}
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
+              >
+                <div className="lg:col-span-2">
+                  <label htmlFor="filter-search" className="block text-xs font-medium text-stone-600 mb-1">
+                    Keyword
+                  </label>
+                  <input
+                    id="filter-search"
+                    type="text"
+                    placeholder="Search by name or description..."
+                    value={filters.search}
+                    onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+                    className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="filter-category" className="block text-xs font-medium text-stone-600 mb-1">
+                    Category
+                  </label>
+                  <input
+                    id="filter-category"
+                    type="text"
+                    placeholder="e.g. Electronics"
+                    value={filters.category}
+                    onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
+                    className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="filter-min" className="block text-xs font-medium text-stone-600 mb-1">
+                      Min (&#8377;)
+                    </label>
+                    <input
+                      id="filter-min"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={filters.minPrice}
+                      onChange={(e) => setFilters((f) => ({ ...f, minPrice: e.target.value }))}
+                      className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="filter-max" className="block text-xs font-medium text-stone-600 mb-1">
+                      Max (&#8377;)
+                    </label>
+                    <input
+                      id="filter-max"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={filters.maxPrice}
+                      onChange={(e) => setFilters((f) => ({ ...f, maxPrice: e.target.value }))}
+                      className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="sort-products" className="block text-xs font-medium text-stone-600 mb-1">
+                    Sort by
+                  </label>
+                  <select
+                    id="sort-products"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                  >
+                    <option value="newest">Newest</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="price-desc">Price: High to Low</option>
+                    <option value="name-asc">Name: A to Z</option>
+                  </select>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 rounded-xl bg-stone-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-stone-800"
+                  >
+                    Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
+                  >
+                    Reset
+                  </button>
+                </div>
+              </form>
+            </section>
+
             {productError && (
-              <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-                {productError}
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+              >
+                <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{productError}</span>
               </div>
             )}
 
             {loadingProducts ? (
-              <p className="text-sm text-slate-400">Loading products...</p>
-            ) : products.length === 0 ? (
-              <p className="text-sm text-slate-400">No products found.</p>
+              <ProductSkeleton />
+            ) : displayedProducts.length === 0 ? (
+              <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center shadow-2xs space-y-3">
+                <p className="text-base font-semibold text-stone-900">No products match your filters</p>
+                <p className="text-sm text-stone-500">
+                  Try clearing your search or adjusting the price range.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
+                >
+                  Reset Filters
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {products.map((product) => {
+                {displayedProducts.map((product) => {
                   const outOfStock = product.stock <= 0;
                   const isWishlisted = wishlistIdSet.has(product._id);
+
                   return (
                     <article
                       key={product._id}
-                      className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70"
+                      className="group flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xs transition hover:shadow-md"
                     >
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        className="h-48 w-full object-cover bg-slate-800"
-                      />
-                      <div className="flex flex-1 flex-col p-4 space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-semibold text-white">{product.name}</h3>
-                          <span className="text-sm font-bold text-indigo-300">
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-100">
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                        />
+                        <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-stone-700 backdrop-blur">
+                          {product.category}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyWishlistProductId === product._id}
+                          onClick={() => handleToggleWishlist(product._id)}
+                          aria-label={
+                            isWishlisted
+                              ? `Remove ${product.name} from wishlist`
+                              : `Add ${product.name} to wishlist`
+                          }
+                          className={`absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                            isWishlisted
+                              ? 'border-rose-200 bg-rose-50 text-rose-600'
+                              : 'border-stone-200 bg-white/90 text-stone-600 hover:text-rose-600'
+                          }`}
+                        >
+                          <HeartIcon className="h-4 w-4" filled={isWishlisted} />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-1 flex-col p-5 space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="font-semibold text-stone-900 leading-snug">
+                            {product.name}
+                          </h3>
+                          <span className="text-base font-bold text-emerald-800 shrink-0">
                             &#8377;{Number(product.price).toFixed(2)}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-400">
-                          {product.category} &middot;{' '}
-                          {outOfStock ? 'Out of stock' : `Stock: ${product.stock}`}
-                        </p>
-                        <p className="text-sm text-slate-300 line-clamp-2 flex-1">
+
+                        <p className="text-sm text-stone-600 line-clamp-2 flex-1">
                           {product.description}
                         </p>
-                        {product.seller?.name && (
-                          <p className="text-xs text-slate-500">Seller: {product.seller.name}</p>
-                        )}
 
-                        <div className="flex gap-2 pt-2 border-t border-slate-800">
+                        <div className="flex items-center justify-between text-xs text-stone-500">
+                          <span
+                            className={`font-medium ${
+                              outOfStock ? 'text-rose-600' : 'text-stone-600'
+                            }`}
+                          >
+                            {outOfStock ? 'Out of stock' : `${product.stock} in stock`}
+                          </span>
+                          {product.seller?.name && <span>By {product.seller.name}</span>}
+                        </div>
+
+                        <div className="pt-2 border-t border-stone-100 space-y-2">
                           <button
                             type="button"
                             disabled={outOfStock || busyCartProductId === product._id}
                             onClick={() => handleAddToCart(product._id)}
-                            className="flex-1 rounded-lg bg-indigo-600 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+                            className="w-full rounded-xl bg-emerald-700 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-800 disabled:bg-stone-200 disabled:text-stone-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                           >
                             {outOfStock
                               ? 'Out of Stock'
                               : busyCartProductId === product._id
-                                ? 'Adding...'
+                                ? 'Adding to Cart...'
                                 : 'Add to Cart'}
                           </button>
-                          <button
-                            type="button"
-                            disabled={busyWishlistProductId === product._id}
-                            onClick={() => handleToggleWishlist(product._id)}
-                            className={`rounded-lg border px-3 py-1.5 text-xs transition ${
-                              isWishlisted
-                                ? 'border-pink-500/50 bg-pink-500/15 text-pink-300'
-                                : 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                            }`}
-                          >
-                            {isWishlisted ? 'Wishlisted' : 'Wishlist'}
-                          </button>
-                        </div>
 
-                        {canModifyProduct(product) && (
-                          <div className="flex gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAddForm(false);
-                                setEditingProduct(product);
-                              }}
-                              className="flex-1 rounded-lg border border-slate-700 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteProduct(product._id)}
-                              className="flex-1 rounded-lg border border-red-500/40 py-1.5 text-xs text-red-300 hover:bg-red-500/10"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        )}
+                          {canModifyProduct(product) && (
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowAddForm(false);
+                                  setEditingProduct(product);
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="flex-1 rounded-xl border border-stone-200 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProduct(product._id)}
+                                className="flex-1 rounded-xl border border-rose-200 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </article>
                   );
@@ -752,31 +855,36 @@ export default function App() {
             )}
 
             {totalPages > 1 && (
-              <div className="flex items-center justify-center gap-3 pt-4">
+              <nav
+                aria-label="Pagination"
+                className="flex items-center justify-center gap-3 pt-2"
+              >
                 <button
                   type="button"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => p - 1)}
-                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 disabled:opacity-40"
+                  className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
                 >
                   Previous
                 </button>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs font-medium text-stone-600">
                   Page {page} of {totalPages}
                 </span>
                 <button
                   type="button"
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => p + 1)}
-                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 disabled:opacity-40"
+                  className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
                 >
                   Next
                 </button>
-              </div>
+              </nav>
             )}
           </>
         )}
       </main>
+
+      <Footer />
     </div>
   );
 }

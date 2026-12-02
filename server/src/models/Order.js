@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 export const PAYMENT_STATUSES = ['pending', 'paid', 'failed'];
 export const ORDER_STATUSES = [
+  'pending_payment',
   'processing',
   'shipped',
   'delivered',
@@ -102,7 +103,7 @@ const orderSchema = new mongoose.Schema(
     orderStatus: {
       type: String,
       enum: ORDER_STATUSES,
-      default: 'processing',
+      default: 'pending_payment',
     },
     inventoryStatus: {
       type: String,
