@@ -4,6 +4,8 @@ import helmet from 'helmet';
 import { errorHandler, notFound } from './middleware/error.middleware.js';
 import authRoutes from './routes/auth.routes.js';
 import healthRoutes from './routes/health.routes.js';
+import productRoutes from './routes/product.routes.js';
+import uploadRoutes from './routes/upload.routes.js';
 import userRoutes from './routes/user.routes.js';
 
 const app = express();
@@ -23,6 +25,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 // 404 & centralized error handling
 app.use(notFound);
