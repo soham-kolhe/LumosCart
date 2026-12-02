@@ -3,6 +3,7 @@ const NEXT_STATUS_OPTIONS = {
   shipped: ['delivered'],
   delivered: [],
   cancelled: [],
+  refund_required: ['cancelled'],
 };
 
 export default function OrdersPage({
@@ -97,6 +98,12 @@ export default function OrdersPage({
                     </span>
                   </div>
                 </div>
+
+                {order.inventoryNote && (
+                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                    {order.inventoryNote}
+                  </p>
+                )}
 
                 <div className="space-y-2">
                   {order.items.map((item, idx) => (

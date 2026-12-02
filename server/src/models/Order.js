@@ -1,7 +1,14 @@
 import mongoose from 'mongoose';
 
 export const PAYMENT_STATUSES = ['pending', 'paid', 'failed'];
-export const ORDER_STATUSES = ['processing', 'shipped', 'delivered', 'cancelled'];
+export const ORDER_STATUSES = [
+  'processing',
+  'shipped',
+  'delivered',
+  'cancelled',
+  'refund_required',
+];
+export const INVENTORY_STATUSES = ['pending', 'deducted', 'insufficient_stock'];
 
 const orderItemSchema = new mongoose.Schema(
   {
@@ -97,6 +104,15 @@ const orderSchema = new mongoose.Schema(
       enum: ORDER_STATUSES,
       default: 'processing',
     },
+    inventoryStatus: {
+      type: String,
+      enum: INVENTORY_STATUSES,
+      default: 'pending',
+    },
+    inventoryNote: {
+      type: String,
+      trim: true,
+    },
   },
   {
     timestamps: true,
@@ -112,6 +128,7 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ 'items.seller': 1, createdAt: -1 });
 orderSchema.index({ paymentStatus: 1 });
+orderSchema.index({ orderStatus: 1 });
 
 const Order = mongoose.model('Order', orderSchema);
 
