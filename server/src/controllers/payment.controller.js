@@ -135,7 +135,7 @@ export const createPaymentOrder = async (req, res, next) => {
     currency: 'INR',
     razorpayOrderId: razorpayOrder.id,
     paymentStatus: 'pending',
-    orderStatus: 'processing',
+    orderStatus: 'pending_payment',
     inventoryStatus: 'pending',
   });
 
@@ -266,6 +266,7 @@ export const processPaymentVerification = async (
           $set: {
             paymentStatus: 'paid',
             razorpayPaymentId: paymentIdStr,
+            orderStatus: 'processing',
             inventoryStatus: 'deducted',
           },
         },
