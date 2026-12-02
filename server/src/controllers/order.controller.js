@@ -7,6 +7,7 @@ const VALID_STATUS_TRANSITIONS = {
   shipped: ['delivered'],
   delivered: [],
   cancelled: [],
+  refund_required: ['cancelled'],
 };
 
 /**

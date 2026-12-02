@@ -1,8 +1,70 @@
 import crypto from 'node:crypto';
+import mongoose from 'mongoose';
 import { getRazorpayConfig } from '../config/razorpay.js';
 import Cart from '../models/Cart.js';
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import AppError from '../utils/AppError.js';
+
+class InsufficientStockError extends Error {
+  constructor(item) {
+    super(`Insufficient stock for "${item.name}"`);
+    this.name = 'InsufficientStockError';
+    this.item = item;
+  }
+}
+
+const formatIdempotentPaidResponse = (res, order) => {
+  if (order.orderStatus === 'refund_required') {
+    return res.status(200).json({
+      status: 'success',
+      requiresManualReview: true,
+      message:
+        'Payment already verified; order requires manual review and refund due to insufficient stock.',
+      order,
+    });
+  }
+
+  return res.status(200).json({
+    status: 'success',
+    requiresManualReview: false,
+    message: 'Payment already verified.',
+    order,
+  });
+};
+
+const syncCartWithPurchasedItems = async (userId, orderItems, session) => {
+  const cart = await Cart.findOne({ user: userId }).session(session);
+  if (!cart || cart.items.length === 0) {
+    return;
+  }
+
+  const purchasedByProductId = new Map();
+  for (const item of orderItems) {
+    const key = item.product.toString();
+    purchasedByProductId.set(key, (purchasedByProductId.get(key) || 0) + item.quantity);
+  }
+
+  const nextItems = [];
+  for (const cartItem of cart.items) {
+    const key = cartItem.product.toString();
+    const purchasedQty = purchasedByProductId.get(key) || 0;
+
+    if (purchasedQty <= 0) {
+      nextItems.push(cartItem);
+      continue;
+    }
+
+    const remainingQty = cartItem.quantity - purchasedQty;
+    if (remainingQty > 0) {
+      cartItem.quantity = remainingQty;
+      nextItems.push(cartItem);
+    }
+  }
+
+  cart.items = nextItems;
+  await cart.save({ session });
+};
 
 /**
  * POST /api/payment/create-order
@@ -74,6 +136,7 @@ export const createPaymentOrder = async (req, res, next) => {
     razorpayOrderId: razorpayOrder.id,
     paymentStatus: 'pending',
     orderStatus: 'processing',
+    inventoryStatus: 'pending',
   });
 
   return res.status(201).json({
@@ -87,11 +150,15 @@ export const createPaymentOrder = async (req, res, next) => {
 };
 
 /**
- * POST /api/payment/verify
- * Authenticated: verify Razorpay HMAC SHA-256 signature using timing-safe comparison,
- * atomically mark the pending order as paid, and clear the user's cart.
+ * Core payment verification workflow.
+ * Accepts an optional fetchPayment override for automated testing of Razorpay states.
  */
-export const verifyPayment = async (req, res, next) => {
+export const processPaymentVerification = async (
+  req,
+  res,
+  next,
+  fetchPayment = (paymentId, rzp) => rzp.client.payments.fetch(paymentId),
+) => {
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
 
   if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
@@ -103,8 +170,11 @@ export const verifyPayment = async (req, res, next) => {
     );
   }
 
+  const orderIdStr = String(razorpay_order_id).trim();
+  const paymentIdStr = String(razorpay_payment_id).trim();
+
   const order = await Order.findOne({
-    razorpayOrderId: String(razorpay_order_id).trim(),
+    razorpayOrderId: orderIdStr,
     user: req.user._id,
   });
 
@@ -112,14 +182,9 @@ export const verifyPayment = async (req, res, next) => {
     return next(new AppError('Order not found.', 404));
   }
 
-  // Idempotent handling if already paid
   if (order.paymentStatus === 'paid') {
-    if (order.razorpayPaymentId === String(razorpay_payment_id).trim()) {
-      return res.status(200).json({
-        status: 'success',
-        message: 'Payment already verified.',
-        order,
-      });
+    if (order.razorpayPaymentId === paymentIdStr) {
+      return formatIdempotentPaidResponse(res, order);
     }
     return next(new AppError('Order has already been paid.', 409));
   }
@@ -133,7 +198,7 @@ export const verifyPayment = async (req, res, next) => {
     return next(new AppError('Razorpay payment service is not configured on the server.', 503));
   }
 
-  const paymentIdStr = String(razorpay_payment_id).trim();
+  // 1. Verify Razorpay HMAC SHA-256 signature using server-stored razorpayOrderId
   const expectedSignature = crypto
     .createHmac('sha256', rzp.keySecret)
     .update(`${order.razorpayOrderId}|${paymentIdStr}`)
@@ -150,43 +215,151 @@ export const verifyPayment = async (req, res, next) => {
     return next(new AppError('Invalid payment signature.', 400));
   }
 
-  // Atomic conditional update prevents race conditions on concurrent callbacks
-  const updatedOrder = await Order.findOneAndUpdate(
-    {
-      _id: order._id,
-      user: req.user._id,
-      paymentStatus: 'pending',
-    },
-    {
-      $set: {
-        paymentStatus: 'paid',
-        razorpayPaymentId: paymentIdStr,
-      },
-    },
-    { returnDocument: 'after' },
-  );
+  // 2. Fetch payment details from Razorpay BEFORE starting any DB transaction
+  let razorpayPayment;
+  try {
+    razorpayPayment = await fetchPayment(paymentIdStr, rzp);
+  } catch (err) {
+    return next(
+      new AppError(err.message || 'Unable to verify payment status with Razorpay.', 502),
+    );
+  }
 
-  if (!updatedOrder) {
-    const latestOrder = await Order.findById(order._id);
-    if (
-      latestOrder?.paymentStatus === 'paid' &&
-      latestOrder.razorpayPaymentId === paymentIdStr
-    ) {
+  if (!razorpayPayment || razorpayPayment.order_id !== order.razorpayOrderId) {
+    return next(new AppError('Payment does not belong to the expected Razorpay order.', 400));
+  }
+
+  if (razorpayPayment.status !== 'captured') {
+    return next(
+      new AppError(
+        `Payment is not captured (current status: ${razorpayPayment.status || 'unknown'}).`,
+        400,
+      ),
+    );
+  }
+
+  if (
+    Number(razorpayPayment.amount) !== order.totalAmountPaise ||
+    razorpayPayment.currency !== order.currency
+  ) {
+    return next(new AppError('Captured payment amount or currency does not match order.', 400));
+  }
+
+  // 3. Atomic MongoDB transaction: claim order, deduct stock, synchronize cart
+  const session = await mongoose.startSession();
+  let finalizedOrder = null;
+  let alreadyProcessed = false;
+
+  try {
+    await session.withTransaction(async () => {
+      alreadyProcessed = false;
+      finalizedOrder = null;
+
+      const claimedOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          user: req.user._id,
+          paymentStatus: 'pending',
+          inventoryStatus: 'pending',
+        },
+        {
+          $set: {
+            paymentStatus: 'paid',
+            razorpayPaymentId: paymentIdStr,
+            inventoryStatus: 'deducted',
+          },
+        },
+        { returnDocument: 'after', session },
+      );
+
+      if (!claimedOrder) {
+        alreadyProcessed = true;
+        return;
+      }
+
+      for (const item of claimedOrder.items) {
+        const updatedProduct = await Product.findOneAndUpdate(
+          {
+            _id: item.product,
+            stock: { $gte: item.quantity },
+          },
+          {
+            $inc: { stock: -item.quantity },
+          },
+          { returnDocument: 'after', session },
+        );
+
+        if (!updatedProduct) {
+          throw new InsufficientStockError(item);
+        }
+      }
+
+      await syncCartWithPurchasedItems(req.user._id, claimedOrder.items, session);
+      finalizedOrder = claimedOrder;
+    });
+  } catch (err) {
+    if (err instanceof InsufficientStockError) {
+      // Payment was captured, but stock was insufficient: record manual-review/refund state
+      const reviewOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          user: req.user._id,
+          paymentStatus: 'pending',
+        },
+        {
+          $set: {
+            paymentStatus: 'paid',
+            razorpayPaymentId: paymentIdStr,
+            orderStatus: 'refund_required',
+            inventoryStatus: 'insufficient_stock',
+            inventoryNote: `Insufficient stock for "${err.item.name}" when finalizing captured payment.`,
+          },
+        },
+        { returnDocument: 'after' },
+      );
+
+      if (!reviewOrder) {
+        const latestOrder = await Order.findById(order._id);
+        if (latestOrder?.paymentStatus === 'paid' && latestOrder.razorpayPaymentId === paymentIdStr) {
+          return formatIdempotentPaidResponse(res, latestOrder);
+        }
+        return next(new AppError('Order payment state changed concurrently.', 409));
+      }
+
       return res.status(200).json({
         status: 'success',
-        message: 'Payment already verified.',
-        order: latestOrder,
+        requiresManualReview: true,
+        message:
+          'Payment was captured, but stock is insufficient to fulfill the order. Your order has been flagged for manual review and refund.',
+        order: reviewOrder,
       });
+    }
+
+    // Preserve pending/unfinalized state for safe reconciliation on DB/network errors
+    return next(err);
+  } finally {
+    await session.endSession();
+  }
+
+  if (alreadyProcessed) {
+    const latestOrder = await Order.findById(order._id);
+    if (latestOrder?.paymentStatus === 'paid' && latestOrder.razorpayPaymentId === paymentIdStr) {
+      return formatIdempotentPaidResponse(res, latestOrder);
     }
     return next(new AppError('Order payment could not be finalized.', 409));
   }
 
-  // Clear the user's cart only after verified payment
-  await Cart.findOneAndUpdate({ user: req.user._id }, { items: [] });
-
   return res.status(200).json({
     status: 'success',
+    requiresManualReview: false,
     message: 'Payment verified successfully.',
-    order: updatedOrder,
+    order: finalizedOrder,
   });
 };
+
+/**
+ * POST /api/payment/verify
+ * Authenticated: verify Razorpay payment signature, captured status, and atomically
+ * deduct inventory and synchronize cart.
+ */
+export const verifyPayment = (req, res, next) => processPaymentVerification(req, res, next);

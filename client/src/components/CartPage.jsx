@@ -19,10 +19,12 @@ export default function CartPage({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
+  const [checkoutReviewNotice, setCheckoutReviewNotice] = useState('');
 
   const handleCheckout = async () => {
     setCheckoutError('');
     setCheckoutSuccess('');
+    setCheckoutReviewNotice('');
 
     if (!window.Razorpay) {
       setCheckoutError('Razorpay Checkout SDK failed to load. Please refresh and try again.');
@@ -58,9 +60,16 @@ export default function CartPage({
                 razorpay_signature: response.razorpay_signature,
               },
             });
-            setCheckoutSuccess(
-              `Payment verified! Order ${verifyRes.order._id} is now paid.`,
-            );
+            if (verifyRes.requiresManualReview) {
+              setCheckoutReviewNotice(
+                verifyRes.message ||
+                  'Payment captured, but stock was insufficient. Order flagged for manual refund review.',
+              );
+            } else {
+              setCheckoutSuccess(
+                `Payment verified! Order ${verifyRes.order._id} is now paid.`,
+              );
+            }
             await onRefreshCart();
           } catch (err) {
             setCheckoutError(err.message || 'Payment verification failed.');
@@ -129,6 +138,19 @@ export default function CartPage({
           </button>
         )}
       </div>
+
+      {checkoutReviewNotice && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+          <span>{checkoutReviewNotice}</span>
+          <button
+            type="button"
+            onClick={onViewOrders}
+            className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-500"
+          >
+            View Orders
+          </button>
+        </div>
+      )}
 
       {checkoutSuccess && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
