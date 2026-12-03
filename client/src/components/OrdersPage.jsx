@@ -1,9 +1,43 @@
-const NEXT_STATUS_OPTIONS = {
-  processing: ['shipped', 'cancelled'],
-  shipped: ['delivered'],
-  delivered: [],
-  cancelled: [],
-  refund_required: ['cancelled'],
+import { AlertIcon, PackageIcon } from './Icons';
+
+const getAvailableAdminActions = (order) => {
+  const isFulfillable =
+    order.paymentStatus === 'paid' && order.inventoryStatus === 'deducted';
+
+  if (order.orderStatus === 'pending_payment') {
+    return [{ status: 'cancelled', label: 'Cancel Unpaid Order' }];
+  }
+
+  if (order.orderStatus === 'processing') {
+    if (isFulfillable) {
+      return [
+        { status: 'shipped', label: 'Mark shipped' },
+        { status: 'cancelled', label: 'Mark cancelled' },
+      ];
+    }
+    return [{ status: 'cancelled', label: 'Cancel Unpaid Order' }];
+  }
+
+  if (order.orderStatus === 'shipped' && isFulfillable) {
+    return [{ status: 'delivered', label: 'Mark delivered' }];
+  }
+
+  if (order.orderStatus === 'refund_required') {
+    return [{ status: 'cancelled', label: 'Cancel (After Manual Refund)' }];
+  }
+
+  return [];
+};
+
+const formatDate = (isoDate) => {
+  if (!isoDate) return '—';
+  return new Date(isoDate).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 };
 
 export default function OrdersPage({
@@ -16,13 +50,18 @@ export default function OrdersPage({
 }) {
   if (!user) {
     return (
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-8 text-center space-y-3">
-        <h2 className="text-lg font-semibold text-white">Orders</h2>
-        <p className="text-sm text-slate-400">Please sign in above to view orders.</p>
+      <section className="rounded-2xl border border-stone-200 bg-white p-10 text-center shadow-xs space-y-3">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+          <PackageIcon className="h-6 w-6" />
+        </div>
+        <h2 className="text-lg font-semibold text-stone-900">Orders</h2>
+        <p className="text-sm text-stone-500">
+          Please sign in from the account menu to view orders.
+        </p>
         <button
           type="button"
           onClick={onBrowseProducts}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-200 hover:bg-slate-800"
+          className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
         >
           Browse Products
         </button>
@@ -33,31 +72,41 @@ export default function OrdersPage({
   return (
     <section className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-white">Orders</h2>
-        <p className="text-xs text-slate-400">
+        <h2 className="text-2xl font-bold tracking-tight text-stone-900">Orders</h2>
+        <p className="text-sm text-stone-500">
           {user.role === 'admin'
-            ? 'All platform orders'
+            ? 'All platform orders and fulfillment status'
             : user.role === 'sales'
               ? 'Orders containing your products'
-              : 'Your order history'}
+              : 'Your purchase history and delivery status'}
         </p>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-400">Loading orders...</p>
+        <p className="text-sm text-stone-500">Loading orders...</p>
       ) : orders.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-10 text-center space-y-3">
-          <p className="text-base font-medium text-white">No orders found</p>
+        <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center shadow-xs space-y-3">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+            <PackageIcon className="h-6 w-6" />
+          </div>
+          <p className="text-base font-semibold text-stone-900">No orders found</p>
+          <p className="text-sm text-stone-500">
+            Completed and pending orders will appear here.
+          </p>
           <button
             type="button"
             onClick={onBrowseProducts}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
           >
             Browse Products
           </button>
@@ -65,82 +114,145 @@ export default function OrdersPage({
       ) : (
         <div className="space-y-4">
           {orders.map((order) => {
-            const nextStatuses = NEXT_STATUS_OPTIONS[order.orderStatus] || [];
+            const adminActions = getAvailableAdminActions(order);
+            const isRefundRequired = order.orderStatus === 'refund_required';
+            const isPendingPayment =
+              order.orderStatus === 'pending_payment' ||
+              (order.paymentStatus === 'pending' && order.orderStatus === 'processing');
+
             return (
-              <div
+              <article
                 key={order._id}
-                className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4"
+                className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-                  <div>
-                    <p className="text-xs text-slate-400">Order ID: {order._id}</p>
-                    <p className="text-xs text-slate-500">
-                      Customer: {order.user?.name || 'User'} ({order.user?.email || ''})
-                    </p>
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-mono font-medium text-stone-700">
+                        #{order._id}
+                      </span>
+                      <span className="text-xs text-stone-400">&middot;</span>
+                      <span className="text-xs text-stone-500">
+                        {formatDate(order.createdAt)}
+                      </span>
+                    </div>
+                    {(user.role === 'admin' || user.role === 'sales') && (
+                      <p className="text-xs text-stone-500">
+                        Customer:{' '}
+                        {order.user?.name
+                          ? `${order.user.name} (${order.user.email})`
+                          : 'Customer account unavailable'}
+                      </p>
+                    )}
                   </div>
+
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         order.paymentStatus === 'paid'
-                          ? 'bg-emerald-500/15 text-emerald-300'
+                          ? 'bg-emerald-50 text-emerald-800'
                           : order.paymentStatus === 'failed'
-                            ? 'bg-red-500/15 text-red-300'
-                            : 'bg-amber-500/15 text-amber-300'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-800'
                       }`}
                     >
                       Payment: {order.paymentStatus}
                     </span>
-                    <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
-                      Status: {order.orderStatus}
+
+                    {order.inventoryStatus && (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          order.inventoryStatus === 'deducted'
+                            ? 'bg-stone-100 text-stone-700'
+                            : order.inventoryStatus === 'insufficient_stock'
+                              ? 'bg-amber-50 text-amber-800'
+                              : 'bg-stone-100 text-stone-500'
+                        }`}
+                      >
+                        Inventory: {order.inventoryStatus}
+                      </span>
+                    )}
+
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        isRefundRequired
+                          ? 'bg-amber-100 text-amber-900'
+                          : isPendingPayment
+                            ? 'bg-amber-50 text-amber-800'
+                            : order.orderStatus === 'delivered'
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : order.orderStatus === 'cancelled'
+                                ? 'bg-stone-100 text-stone-600'
+                                : 'bg-sky-50 text-sky-800'
+                      }`}
+                    >
+                      Order: {order.orderStatus}
                     </span>
-                    <span className="text-sm font-bold text-white">
+
+                    <span className="ml-1 text-base font-bold text-stone-900">
                       &#8377;{(order.totalAmountPaise / 100).toFixed(2)}
                     </span>
                   </div>
                 </div>
 
-                {order.inventoryNote && (
-                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-                    {order.inventoryNote}
-                  </p>
+                {(isRefundRequired || order.inventoryNote) && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                  >
+                    <AlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <span>
+                      <strong>Manual Review Required:</strong>{' '}
+                      {order.inventoryNote ||
+                        'Payment was captured, but stock was insufficient. Process a manual refund before cancelling.'}
+                    </span>
+                  </div>
                 )}
 
-                <div className="space-y-2">
+                <div className="divide-y divide-stone-100">
                   {order.items.map((item, idx) => (
-                    <div key={`${order._id}-${idx}`} className="flex items-center justify-between text-sm">
-                      <div className="flex items-center gap-3">
+                    <div
+                      key={`${order._id}-${idx}`}
+                      className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0 text-sm"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
                         <img
                           src={item.imageUrl}
                           alt={item.name}
-                          className="h-10 w-10 rounded object-cover bg-slate-800"
+                          className="h-12 w-12 rounded-xl object-cover border border-stone-200 bg-stone-100 shrink-0"
                         />
-                        <span className="text-slate-200">
-                          {item.name} &times; {item.quantity}
-                        </span>
+                        <div className="min-w-0">
+                          <p className="font-medium text-stone-900 truncate">{item.name}</p>
+                          <p className="text-xs text-stone-500">
+                            &#8377;{(item.unitPricePaise / 100).toFixed(2)} &times; {item.quantity}
+                          </p>
+                        </div>
                       </div>
-                      <span className="text-slate-300">
+                      <span className="font-semibold text-stone-800 shrink-0">
                         &#8377;{((item.unitPricePaise * item.quantity) / 100).toFixed(2)}
                       </span>
                     </div>
                   ))}
                 </div>
 
-                {user.role === 'admin' && nextStatuses.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
-                    <span className="text-xs text-slate-400">Update order status:</span>
-                    {nextStatuses.map((status) => (
+                {user.role === 'admin' && adminActions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3">
+                    <span className="text-xs font-medium text-stone-500">
+                      Admin status action:
+                    </span>
+                    {adminActions.map((action) => (
                       <button
-                        key={status}
+                        key={action.status}
                         type="button"
-                        onClick={() => onUpdateStatus(order._id, status)}
-                        className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800"
+                        onClick={() => onUpdateStatus(order._id, action.status)}
+                        className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
                       >
-                        Mark {status}
+                        {action.label}
                       </button>
                     ))}
                   </div>
                 )}
-              </div>
+              </article>
             );
           })}
         </div>

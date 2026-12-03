@@ -2,12 +2,24 @@ import mongoose from 'mongoose';
 import Order, { ORDER_STATUSES } from '../models/Order.js';
 import AppError from '../utils/AppError.js';
 
-const VALID_STATUS_TRANSITIONS = {
-  processing: ['shipped', 'cancelled'],
-  shipped: ['delivered'],
-  delivered: [],
-  cancelled: [],
-  refund_required: ['cancelled'],
+const getAllowedNextStatuses = (order) => {
+  const isFulfillable =
+    order.paymentStatus === 'paid' && order.inventoryStatus === 'deducted';
+
+  switch (order.orderStatus) {
+    case 'pending_payment':
+      return ['cancelled'];
+    case 'processing':
+      return isFulfillable ? ['shipped', 'cancelled'] : ['cancelled'];
+    case 'shipped':
+      return isFulfillable ? ['delivered'] : [];
+    case 'refund_required':
+      return ['cancelled'];
+    case 'delivered':
+    case 'cancelled':
+    default:
+      return [];
+  }
 };
 
 /**
@@ -54,7 +66,7 @@ export const getOrderById = async (req, res, next) => {
   }
 
   if (req.user.role === 'user') {
-    if (order.user._id.toString() !== req.user._id.toString()) {
+    if (!order.user || order.user._id.toString() !== req.user._id.toString()) {
       return next(new AppError('Forbidden: you can only view your own orders.', 403));
     }
   } else if (req.user.role === 'sales') {
@@ -74,7 +86,7 @@ export const getOrderById = async (req, res, next) => {
 
 /**
  * PATCH /api/orders/:id/status
- * Admin only: update orderStatus following valid transitions.
+ * Admin only: update orderStatus following strict payment, inventory, and state rules.
  */
 export const updateOrderStatus = async (req, res, next) => {
   const { id } = req.params;
@@ -95,11 +107,26 @@ export const updateOrderStatus = async (req, res, next) => {
     return next(new AppError('Order not found.', 404));
   }
 
-  const allowedNext = VALID_STATUS_TRANSITIONS[order.orderStatus] || [];
+  if (orderStatus === 'shipped') {
+    if (
+      order.paymentStatus !== 'paid' ||
+      order.inventoryStatus !== 'deducted' ||
+      order.orderStatus !== 'processing'
+    ) {
+      return next(
+        new AppError(
+          'Cannot mark order as shipped unless payment is paid, inventory is deducted, and orderStatus is processing.',
+          400,
+        ),
+      );
+    }
+  }
+
+  const allowedNext = getAllowedNextStatuses(order);
   if (!allowedNext.includes(orderStatus)) {
     return next(
       new AppError(
-        `Cannot transition order from "${order.orderStatus}" to "${orderStatus}".`,
+        `Cannot transition order from "${order.orderStatus}" to "${orderStatus}" (payment: ${order.paymentStatus}, inventory: ${order.inventoryStatus}).`,
         400,
       ),
     );

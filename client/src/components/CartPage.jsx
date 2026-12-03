@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiRequest } from '../services/api';
+import { AlertIcon, ShoppingBagIcon } from './Icons';
 
 export default function CartPage({
   cart,
@@ -101,13 +102,18 @@ export default function CartPage({
 
   if (!isAuthenticated) {
     return (
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-8 text-center space-y-3">
-        <h2 className="text-lg font-semibold text-white">Your Shopping Cart</h2>
-        <p className="text-sm text-slate-400">Please sign in above to view and manage your cart.</p>
+      <section className="rounded-2xl border border-stone-200 bg-white p-10 text-center shadow-xs space-y-3">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+          <ShoppingBagIcon className="h-6 w-6" />
+        </div>
+        <h2 className="text-lg font-semibold text-stone-900">Your Shopping Cart</h2>
+        <p className="text-sm text-stone-500">
+          Please sign in from the account menu to view and manage your cart.
+        </p>
         <button
           type="button"
           onClick={onBrowseProducts}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-200 hover:bg-slate-800"
+          className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
         >
           Browse Products
         </button>
@@ -119,10 +125,10 @@ export default function CartPage({
 
   return (
     <section className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-white">Shopping Cart</h2>
-          <p className="text-xs text-slate-400">
+          <h2 className="text-2xl font-bold tracking-tight text-stone-900">Shopping Cart</h2>
+          <p className="text-sm text-stone-500">
             {cart.totalItems} {cart.totalItems === 1 ? 'item' : 'items'} in your cart
           </p>
         </div>
@@ -132,7 +138,7 @@ export default function CartPage({
             type="button"
             disabled={loading || checkoutBusy}
             onClick={onClearCart}
-            className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+            className="rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
           >
             Clear Cart
           </button>
@@ -140,12 +146,15 @@ export default function CartPage({
       </div>
 
       {checkoutReviewNotice && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
           <span>{checkoutReviewNotice}</span>
           <button
             type="button"
             onClick={onViewOrders}
-            className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-500"
+            className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800"
           >
             View Orders
           </button>
@@ -153,12 +162,15 @@ export default function CartPage({
       )}
 
       {checkoutSuccess && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
           <span>{checkoutSuccess}</span>
           <button
             type="button"
             onClick={onViewOrders}
-            className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500"
+            className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
           >
             View Orders
           </button>
@@ -166,21 +178,30 @@ export default function CartPage({
       )}
 
       {displayError && (
-        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {displayError}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{displayError}</span>
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-400">Loading your cart...</p>
+        <p className="text-sm text-stone-500">Loading your cart...</p>
       ) : cart.items.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-10 text-center space-y-3">
-          <p className="text-base font-medium text-white">Your cart is empty</p>
-          <p className="text-sm text-slate-400">Add some products from the catalog to get started.</p>
+        <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center shadow-xs space-y-3">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+            <ShoppingBagIcon className="h-6 w-6" />
+          </div>
+          <p className="text-base font-semibold text-stone-900">Your cart is empty</p>
+          <p className="text-sm text-stone-500">
+            Explore the storefront to add products to your cart.
+          </p>
           <button
             type="button"
             onClick={onBrowseProducts}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
           >
             Browse Products
           </button>
@@ -193,47 +214,49 @@ export default function CartPage({
               return (
                 <div
                   key={product._id}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs"
                 >
                   <div className="flex items-center gap-4">
                     <img
                       src={product.imageUrl}
                       alt={product.name}
-                      className="h-16 w-16 rounded-lg object-cover bg-slate-800"
+                      className="h-20 w-20 rounded-xl object-cover border border-stone-200 bg-stone-100"
                     />
                     <div>
-                      <h3 className="font-semibold text-white">{product.name}</h3>
-                      <p className="text-xs text-slate-400">
+                      <h3 className="font-semibold text-stone-900">{product.name}</h3>
+                      <p className="text-xs text-stone-500">
                         {product.category} &middot; &#8377;{Number(product.price).toFixed(2)} each
                       </p>
-                      <p className="text-xs text-slate-500">Available stock: {product.stock}</p>
+                      <p className="mt-1 text-xs text-stone-400">
+                        Available stock: {product.stock}
+                      </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950">
+                    <div className="flex items-center rounded-xl border border-stone-200 bg-stone-50">
                       <button
                         type="button"
                         disabled={isBusy || quantity <= 1}
                         onClick={() => onUpdateQuantity(product._id, quantity - 1)}
-                        className="px-2.5 py-1 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                        className="px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-200/60 rounded-l-xl disabled:opacity-40"
                         aria-label={`Decrease quantity for ${product.name}`}
                       >
                         -
                       </button>
-                      <span className="px-3 text-sm font-medium text-white">{quantity}</span>
+                      <span className="px-3 text-sm font-semibold text-stone-900">{quantity}</span>
                       <button
                         type="button"
                         disabled={isBusy || quantity >= product.stock}
                         onClick={() => onUpdateQuantity(product._id, quantity + 1)}
-                        className="px-2.5 py-1 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                        className="px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-200/60 rounded-r-xl disabled:opacity-40"
                         aria-label={`Increase quantity for ${product.name}`}
                       >
                         +
                       </button>
                     </div>
 
-                    <span className="w-24 text-right text-sm font-semibold text-indigo-300">
+                    <span className="w-24 text-right text-sm font-bold text-stone-900">
                       &#8377;{(Number(product.price) * quantity).toFixed(2)}
                     </span>
 
@@ -241,7 +264,7 @@ export default function CartPage({
                       type="button"
                       disabled={isBusy}
                       onClick={() => onRemoveItem(product._id)}
-                      className="rounded-lg border border-red-500/40 px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+                      className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 hover:border-rose-200 disabled:opacity-40"
                     >
                       Remove
                     </button>
@@ -251,13 +274,13 @@ export default function CartPage({
             })}
           </div>
 
-          <aside className="h-fit rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
-            <h3 className="text-base font-semibold text-white">Order Summary</h3>
-            <div className="flex justify-between text-sm text-slate-300">
+          <aside className="h-fit rounded-2xl border border-stone-200 bg-white p-6 shadow-xs space-y-4">
+            <h3 className="text-base font-semibold text-stone-900">Order Summary</h3>
+            <div className="flex justify-between text-sm text-stone-600">
               <span>Items ({cart.totalItems})</span>
               <span>&#8377;{Number(cart.subtotal).toFixed(2)}</span>
             </div>
-            <div className="border-t border-slate-800 pt-3 flex justify-between text-base font-bold text-white">
+            <div className="border-t border-stone-100 pt-3 flex justify-between text-base font-bold text-stone-900">
               <span>Total (INR)</span>
               <span>&#8377;{Number(cart.subtotal).toFixed(2)}</span>
             </div>
@@ -265,10 +288,13 @@ export default function CartPage({
               type="button"
               disabled={checkoutBusy || cart.items.length === 0}
               onClick={handleCheckout}
-              className="w-full rounded-lg bg-indigo-600 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="w-full rounded-xl bg-emerald-700 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
             >
               {checkoutBusy ? 'Processing Checkout...' : 'Checkout with Razorpay (Test Mode)'}
             </button>
+            <p className="text-[11px] text-center text-stone-400">
+              Amounts verified server-side in INR before order creation.
+            </p>
           </aside>
         </div>
       )}
