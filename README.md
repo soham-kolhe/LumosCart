@@ -50,7 +50,17 @@ A role-based MERN e-commerce platform featuring product management, JWT authenti
 
 ## Screenshots
 
-Screenshots are not auto-captured in this repository. Add the following captures to `docs/screenshots/` after running or opening the deployed app:
+### Storefront
+![LumosCart Storefront](docs/screenshots/storefront.png)
+
+### Shopping Cart
+![LumosCart Shopping Cart](docs/screenshots/cart.png)
+
+### Admin Dashboard
+![LumosCart Admin Dashboard](docs/screenshots/admin-dashboard.png)
+
+### Sales Dashboard
+![LumosCart Sales Dashboard](docs/screenshots/sales-dashboard.png)
 
 - `docs/screenshots/storefront.png` — Storefront product listing, filters, and role actions
 - `docs/screenshots/cart-or-orders.png` — Shopping cart with Razorpay checkout or Order history view
