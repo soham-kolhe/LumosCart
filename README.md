@@ -57,10 +57,12 @@ A role-based MERN e-commerce platform featuring product management, JWT authenti
 ![LumosCart Shopping Cart](docs/screenshots/cart.png)
 
 ### Admin Dashboard
+The Admin dashboard provides platform-wide order management, sales statistics and user management.
 ![LumosCart Admin Dashboard](docs/screenshots/admin-dashboard.png)
 
-### Sales Dashboard
-![LumosCart Sales Dashboard](docs/screenshots/sales-dashboard.png)
+### Sales Workspace
+The Sales role can manage its own products and access orders containing its products.
+![LumosCart Sales Workspace](docs/screenshots/sales-dashboard.png)
 
 - `docs/screenshots/storefront.png` — Storefront product listing, filters, and role actions
 - `docs/screenshots/cart-or-orders.png` — Shopping cart with Razorpay checkout or Order history view
