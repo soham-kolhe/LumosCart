@@ -107,6 +107,25 @@ flowchart TD
 
 ---
 
+## Demo Login Credentials
+
+Use the following demo accounts to explore the application's role-based functionality.
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | admin@gmail.com | Admin@123 |
+| Sales Person | sales@gmail.com | Sales@123 |
+| User | user@test.com | user@1234 |
+
+**Role access:**
+- **Admin:** Full product, user, role and order management with dashboard statistics.
+- **Sales Person:** Manage own products and view orders containing their products.
+- **User:** Browse products, manage cart and wishlist, complete checkout and view personal orders.
+
+> These are dedicated demo accounts for assessment purposes. Please avoid storing personal or sensitive information in the demo environment.
+
+---
+
 ## Role Permission Matrix
 
 | Capability | Admin | Sales | User |
